@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openWebSerial, portLabel, webSerialSupport } from "../../src/transport/web-serial";
+import { chooseSerialApi, openWebSerial, portLabel, webSerialSupport } from "../../src/transport/web-serial";
 import { FakePort } from "./fake-serial";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -9,6 +9,37 @@ describe("webSerialSupport", () => {
         expect(webSerialSupport({ serial: {} }, true)).toBe("ok");
         expect(webSerialSupport({}, true)).toBe("no-api");
         expect(webSerialSupport({ serial: {} }, false)).toBe("insecure");
+    });
+
+    it("accepts WebUSB alone, for the polyfill", () => {
+        expect(webSerialSupport({ usb: {} }, true)).toBe("ok");
+        expect(webSerialSupport({ usb: {} }, false)).toBe("insecure");
+    });
+});
+
+describe("chooseSerialApi", () => {
+    const android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36";
+    const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36";
+    const both = { serial: {}, usb: {} };
+
+    it("uses the WebUSB polyfill on Android, where Chrome does not list USB serial ports", () => {
+        expect(chooseSerialApi(both, android, null)).toBe("webusb");
+    });
+
+    it("uses Web Serial elsewhere", () => {
+        expect(chooseSerialApi(both, windows, null)).toBe("native");
+    });
+
+    it("falls back to whichever API the browser has", () => {
+        expect(chooseSerialApi({ usb: {} }, windows, null)).toBe("webusb");
+        expect(chooseSerialApi({ serial: {} }, android, null)).toBe("native");
+        expect(chooseSerialApi({}, android, null)).toBeNull();
+    });
+
+    it("follows ?serial=native and ?serial=usb when the API is there", () => {
+        expect(chooseSerialApi(both, android, "native")).toBe("native");
+        expect(chooseSerialApi(both, windows, "usb")).toBe("webusb");
+        expect(chooseSerialApi({ serial: {} }, windows, "usb")).toBeNull();
     });
 });
 

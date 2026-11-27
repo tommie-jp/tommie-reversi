@@ -157,8 +157,8 @@ async function openPort(fake: boolean, baudRate: number): Promise<OpenedPort> {
         startFakeCpu(cpu, { name: "fake-cpu", seed: Date.now() % 1_000_000 });
         return { transport: host, label: "fake" };
     }
-    const serial = browserSerial();
-    if (serial === null) throw new Error("this browser has no Web Serial");
+    const serial = browserSerial(new URLSearchParams(window.location.search).get("serial"));
+    if (serial === null) throw new Error("this browser has neither Web Serial nor WebUSB");
     // Called from the Connect tap, so the browser may show its port chooser.
     const port = await serial.requestPort({});
     return { transport: await openWebSerial(port, baudRate), label: portLabel(port) };

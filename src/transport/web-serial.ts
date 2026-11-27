@@ -6,8 +6,11 @@
 // - closing goes in order: cancel the reader, release the writer, close the port, and
 //   every step's failure is caught so the next step still runs;
 // - a port is named by its USB ids, since Web Serial does not give the COM name.
-// The WebUSB polyfill is not used (it did not find the Pico 2 in tommieChat's tests).
+// - on Android, Chrome's Web Serial does not list a Pico 2 on USB (Chrome 158, 2026-11-27),
+//   but Google's WebUSB polyfill (web-serial-polyfill, USB CDC-ACM) does, so Android uses it.
+//   ?serial=native or ?serial=usb picks one by hand.
 
+import { serial as usbSerial } from "web-serial-polyfill";
 import { LineSplitter } from "../core/rup/lines";
 import { Listeners, type LineTransport } from "../core/transport";
 
@@ -27,15 +30,33 @@ export interface SerialLike {
 
 export type WebSerialSupport = "ok" | "no-api" | "insecure";
 
-/** Web Serial needs the API (Chrome, Edge; not iOS) and a secure page (HTTPS or localhost). */
+/** A serial port needs Web Serial or WebUSB (Chrome, Edge; not iOS) and a secure page (HTTPS or localhost). */
 export function webSerialSupport(nav: object, secure: boolean): WebSerialSupport {
-    if (!("serial" in nav)) return "no-api";
+    if (!("serial" in nav) && !("usb" in nav)) return "no-api";
     return secure ? "ok" : "insecure";
 }
 
-/** navigator.serial, when the browser has it. */
-export function browserSerial(): SerialLike | null {
-    return "serial" in navigator ? (navigator as unknown as { serial: SerialLike }).serial : null;
+export type SerialApi = "native" | "webusb";
+
+/**
+ * Which API opens the port: the WebUSB polyfill on Android, Web Serial elsewhere, or the one
+ * named by ?serial= ("native" or "usb"). null when the browser has neither.
+ */
+export function chooseSerialApi(nav: object, userAgent: string, wanted: string | null): SerialApi | null {
+    const hasNative = "serial" in nav;
+    const hasUsb = "usb" in nav;
+    if (wanted === "native") return hasNative ? "native" : null;
+    if (wanted === "usb") return hasUsb ? "webusb" : null;
+    if (hasUsb && (/Android/i.test(userAgent) || !hasNative)) return "webusb";
+    return hasNative ? "native" : null;
+}
+
+/** The serial API of this browser, chosen by chooseSerialApi. */
+export function browserSerial(wanted: string | null): SerialLike | null {
+    const api = chooseSerialApi(navigator, navigator.userAgent, wanted);
+    if (api === "webusb") return usbSerial as unknown as SerialLike;
+    if (api === "native") return (navigator as unknown as { serial: SerialLike }).serial;
+    return null;
 }
 
 export function portLabel(port: SerialPortLike): string {
